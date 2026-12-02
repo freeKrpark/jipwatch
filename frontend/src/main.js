@@ -248,6 +248,24 @@ function summaryCards(a) {
                 a.m2.current ? eok(Math.round(a.m2.current)) : '—',
                 a.m2.enough ? `평소 ${eok(Math.round(a.m2.usual))} · ${mv.text}` : mv.text, mv.tone);
         })(),
+        a.gold.points.length > 0 && (() => {
+            const gv = goldVerdict(a.gold);
+            return card('금 환산',
+                a.gold.current ? goldFmt(a.gold.current, a.gold.unit) : '—',
+                a.gold.enough ? `평소 ${goldFmt(a.gold.usual, a.gold.unit)} · ${gv.text}` : gv.text, gv.tone);
+        })(),
+        a.cpi.points.length > 0 && (() => {
+            const cv = cpiVerdict(a.cpi);
+            return card('CPI 보정',
+                a.cpi.current ? eok(Math.round(a.cpi.current)) : '—',
+                a.cpi.enough ? `평소 ${eok(Math.round(a.cpi.usual))} · ${cv.text}` : cv.text, cv.tone);
+        })(),
+        a.pir.points.length > 0 && (() => {
+            const pv = pirVerdict(a.pir);
+            return card('PIR',
+                a.pir.current ? `${a.pir.current.toFixed(1)}년` : '—',
+                a.pir.enough ? `평소 ${a.pir.usual.toFixed(1)}년 · ${pv.text}` : pv.text, pv.tone);
+        })(),
     );
 }
 
@@ -498,6 +516,245 @@ function drawM2Chart(canvas, m2) {
     }));
 }
 
+// --- 금 환산 실질가격 -----------------------------------------------------------
+
+function goldVerdict(g) {
+    if (!g.enough) return {text: '금 비교 기간이 짧아요', tone: ''};
+    if (g.z >= 1) return {text: '금 기준으로도 비싼 편', tone: 'hot'};
+    if (g.z <= -1) return {text: '금 기준으로 싼 편', tone: 'cool'};
+    return {text: '금 대비 평소 수준', tone: ''};
+}
+
+function goldFmt(grams, unit) {
+    if (unit === 'kg') return `${(grams / 1000).toFixed(1)}kg`;
+    return `${Math.round(grams)}g`;
+}
+
+function goldSection(gold, canvas) {
+    if (!gold.points.length) return null;
+    const v = goldVerdict(gold);
+    return h('div', {},
+        h('h2', {}, '금 환산 가격'),
+        h('p', {class: 'sub'},
+            '아파트를 금으로 살 때 몇 그램인지 봐요. ' +
+            '금값이 올라도 아파트가 같이 오르면 그램 수는 비슷해요. ' +
+            '그램이 늘면 금 대비 비싸진 거고, 줄면 싸진 거예요.'),
+        h('p', {},
+            `현재 ${goldFmt(gold.current, gold.unit)}`,
+            gold.enough ? ` · 평소 ${goldFmt(gold.usual, gold.unit)} → ` : ' · ',
+            h('strong', {}, v.text)),
+        h('div', {class: 'chart small-chart'}, canvas));
+}
+
+function drawGoldChart(canvas, gold) {
+    const css = getComputedStyle(document.documentElement);
+    const color = (name) => css.getPropertyValue(name).trim();
+    const years = yearTicks(gold.points.map((p) => monthMs(p.month)));
+    const flat = (y) => [{x: years[0], y}, {x: years[years.length - 1], y}];
+    const divider = gold.unit === 'kg' ? 1000 : 1;
+    const suffix = gold.unit === 'kg' ? 'kg' : 'g';
+
+    const datasets = [
+        {label: `금 환산`, order: 0, yAxisID: 'y',
+            borderColor: color('--fg'), borderWidth: 2, pointRadius: 0, tension: 0.3,
+            data: gold.points.map((p) => ({x: monthMs(p.month), y: p.grams / divider, point: p}))},
+        {label: `평소 ${goldFmt(gold.usual, gold.unit)}`, order: 1, yAxisID: 'y',
+            data: flat(gold.usual / divider), borderColor: color('--accent'),
+            borderWidth: 1, borderDash: [6, 4], pointRadius: 0},
+        {label: '평소 범위', order: 2, yAxisID: 'y',
+            data: flat((gold.usual + gold.spread) / divider), borderColor: 'transparent',
+            pointRadius: 0, backgroundColor: color('--line'), fill: '+1'},
+        {label: '', order: 3, yAxisID: 'y',
+            data: flat((gold.usual - gold.spread) / divider), borderColor: 'transparent', pointRadius: 0},
+    ];
+
+    charts.push(new Chart(canvas, {
+        type: 'line',
+        data: {datasets},
+        options: {
+            animation: false,
+            maintainAspectRatio: false,
+            scales: {
+                x: yearAxis(years, color),
+                y: {
+                    position: 'left',
+                    ticks: {color: color('--muted'), callback: (v) => `${v}${suffix}`},
+                    grid: {color: color('--line')},
+                },
+            },
+            plugins: {
+                legend: {labels: {color: color('--muted'), boxHeight: 2, filter: (item) => item.text !== ''}},
+                tooltip: {
+                    filter: (item) => item.datasetIndex <= 1,
+                    callbacks: {
+                        label: (ctx) => {
+                            if (ctx.datasetIndex === 0) {
+                                const p = ctx.raw.point;
+                                return `${p.month} ${goldFmt(p.grams, gold.unit)} (명목 ${eok(p.nominal)} · 금 ${Math.round(p.goldG).toLocaleString()}원/g)`;
+                            }
+                            return ctx.dataset.label;
+                        },
+                    },
+                },
+            },
+        },
+    }));
+}
+
+// --- CPI 보정 실질가격 -----------------------------------------------------------
+
+function cpiVerdict(c) {
+    if (!c.enough) return {text: 'CPI 비교 기간이 짧아요', tone: ''};
+    if (c.z >= 1) return {text: '물가 감안해도 비싼 편', tone: 'hot'};
+    if (c.z <= -1) return {text: '물가 감안하면 싼 편', tone: 'cool'};
+    return {text: '물가 대비 평소 수준', tone: ''};
+}
+
+function cpiSection(cpi, canvas) {
+    if (!cpi.points.length) return null;
+    const v = cpiVerdict(cpi);
+    return h('div', {},
+        h('h2', {}, 'CPI 보정 실질가격'),
+        h('p', {class: 'sub'},
+            '소비자물가지수(CPI)로 나눠서 실질 구매력 기준으로 얼마인지 봐요. ' +
+            '물가가 올라도 집값이 같이 오르면 보정가는 비슷해요.'),
+        h('p', {},
+            `현재 보정가 ${cpi.current ? eok(Math.round(cpi.current)) : '—'}`,
+            cpi.enough ? ` · 평소 ${eok(Math.round(cpi.usual))} → ` : ' · ',
+            h('strong', {}, v.text)),
+        h('div', {class: 'chart small-chart'}, canvas));
+}
+
+function drawCPIChart(canvas, cpi) {
+    const css = getComputedStyle(document.documentElement);
+    const color = (name) => css.getPropertyValue(name).trim();
+    const years = yearTicks(cpi.points.map((p) => monthMs(p.month)));
+    const flat = (y) => [{x: years[0], y}, {x: years[years.length - 1], y}];
+
+    const datasets = [
+        {label: 'CPI 보정가', order: 0, yAxisID: 'y',
+            borderColor: color('--fg'), borderWidth: 2, pointRadius: 0, tension: 0.3,
+            data: cpi.points.map((p) => ({x: monthMs(p.month), y: p.adjusted / 10000, point: p}))},
+        {label: `평소 ${eok(Math.round(cpi.usual))}`, order: 1, yAxisID: 'y',
+            data: flat(cpi.usual / 10000), borderColor: color('--accent'),
+            borderWidth: 1, borderDash: [6, 4], pointRadius: 0},
+        {label: '평소 범위', order: 2, yAxisID: 'y',
+            data: flat((cpi.usual + cpi.spread) / 10000), borderColor: 'transparent',
+            pointRadius: 0, backgroundColor: color('--line'), fill: '+1'},
+        {label: '', order: 3, yAxisID: 'y',
+            data: flat((cpi.usual - cpi.spread) / 10000), borderColor: 'transparent', pointRadius: 0},
+    ];
+
+    charts.push(new Chart(canvas, {
+        type: 'line',
+        data: {datasets},
+        options: {
+            animation: false,
+            maintainAspectRatio: false,
+            scales: {
+                x: yearAxis(years, color),
+                y: {
+                    position: 'left',
+                    ticks: {color: color('--muted'), callback: (v) => `${v}억`},
+                    grid: {color: color('--line')},
+                },
+            },
+            plugins: {
+                legend: {labels: {color: color('--muted'), boxHeight: 2, filter: (item) => item.text !== ''}},
+                tooltip: {
+                    filter: (item) => item.datasetIndex <= 1,
+                    callbacks: {
+                        label: (ctx) => {
+                            if (ctx.datasetIndex === 0) {
+                                const p = ctx.raw.point;
+                                return `${p.month} 보정가 ${eok(Math.round(p.adjusted))} (명목 ${eok(p.nominal)} · CPI ${p.cpi.toFixed(1)})`;
+                            }
+                            return ctx.dataset.label;
+                        },
+                    },
+                },
+            },
+        },
+    }));
+}
+
+// --- PIR (소득 대비 집값) -------------------------------------------------------
+
+function pirVerdict(p) {
+    if (!p.enough) return {text: 'PIR 비교 기간이 짧아요', tone: ''};
+    if (p.z >= 1) return {text: '소득 대비 비싼 편', tone: 'hot'};
+    if (p.z <= -1) return {text: '소득 대비 싼 편', tone: 'cool'};
+    return {text: '소득 대비 평소 수준', tone: ''};
+}
+
+function pirSection(pir, canvas) {
+    if (!pir.points.length) return null;
+    const v = pirVerdict(pir);
+    return h('div', {},
+        h('h2', {}, '소득 대비 집값 (PIR)'),
+        h('p', {class: 'sub'},
+            '전국 평균 가구소득 기준으로 이 아파트를 사려면 몇 년치 연봉이 필요한지 봐요. ' +
+            '숫자가 클수록 소득에 비해 비싼 거예요.'),
+        h('p', {},
+            `현재 ${pir.current ? pir.current.toFixed(1) + '년' : '—'}`,
+            pir.enough ? ` · 평소 ${pir.usual.toFixed(1)}년 → ` : ' · ',
+            h('strong', {}, v.text)),
+        h('div', {class: 'chart small-chart'}, canvas));
+}
+
+function drawPIRChart(canvas, pir) {
+    const css = getComputedStyle(document.documentElement);
+    const color = (name) => css.getPropertyValue(name).trim();
+    const years = yearTicks(pir.points.map((p) => monthMs(p.month)));
+    const flat = (y) => [{x: years[0], y}, {x: years[years.length - 1], y}];
+
+    const datasets = [
+        {label: 'PIR', order: 0, yAxisID: 'y',
+            borderColor: color('--fg'), borderWidth: 2, pointRadius: 0, tension: 0.3,
+            data: pir.points.map((p) => ({x: monthMs(p.month), y: p.pir, point: p}))},
+        {label: `평소 ${pir.usual.toFixed(1)}년`, order: 1, yAxisID: 'y',
+            data: flat(pir.usual), borderColor: color('--accent'),
+            borderWidth: 1, borderDash: [6, 4], pointRadius: 0},
+        {label: '평소 범위', order: 2, yAxisID: 'y',
+            data: flat(pir.usual + pir.spread), borderColor: 'transparent',
+            pointRadius: 0, backgroundColor: color('--line'), fill: '+1'},
+        {label: '', order: 3, yAxisID: 'y',
+            data: flat(pir.usual - pir.spread), borderColor: 'transparent', pointRadius: 0},
+    ];
+
+    charts.push(new Chart(canvas, {
+        type: 'line',
+        data: {datasets},
+        options: {
+            animation: false,
+            maintainAspectRatio: false,
+            scales: {
+                x: yearAxis(years, color),
+                y: {
+                    position: 'left',
+                    ticks: {color: color('--muted'), callback: (v) => `${v}년`},
+                    grid: {color: color('--line')},
+                },
+            },
+            plugins: {
+                legend: {labels: {color: color('--muted'), boxHeight: 2, filter: (item) => item.text !== ''}},
+                tooltip: {
+                    filter: (item) => item.datasetIndex <= 1,
+                    callbacks: {
+                        label: (ctx) => {
+                            if (ctx.datasetIndex === 0) {
+                                const p = ctx.raw.point;
+                                return `${p.month} ${p.pir.toFixed(1)}년 (명목 ${eok(p.nominal)} · 연소득 ${eok(Math.round(p.income))})`;
+                            }
+                            return ctx.dataset.label;
+                        },
+                    },
+                },
+            },
+        },
+    }));
+}
+
 // --- buy or rent ---------------------------------------------------------------
 
 const man = (v) => `${Math.round(v).toLocaleString()}만`;
@@ -717,7 +974,7 @@ function showSetup(canCancel) {
     const ecosSection = h('div', {},
         h('h2', {}, 'ECOS API 키 (선택)'),
         h('p', {class: 'sub'},
-            '한국은행 경제통계시스템(ecos.bok.or.kr)의 인증키를 넣으면 M2 통화량과 기준금리로 실질 가격을 볼 수 있어요. 없어도 앱은 쓸 수 있어요.'),
+            '한국은행 경제통계시스템(ecos.bok.or.kr)의 인증키를 넣으면 M2 통화량, 기준금리, 금 환산 가격으로 실질 가격을 볼 수 있어요. 없어도 앱은 쓸 수 있어요.'),
         ecosForm,
         ecosMessage);
     HasEcosKey().then((has) => {
@@ -793,6 +1050,9 @@ async function showHistory(c, area = 0) {
         const premiumCanvas = h('canvas');
         const ratioCanvas = h('canvas');
         const m2Canvas = h('canvas');
+        const goldCanvas = h('canvas');
+        const cpiCanvas = h('canvas');
+        const pirCanvas = h('canvas');
         // replaceChildren does not skip false like h does, so build in h.
         body.replaceChildren(h('div', {},
             h('p', {class: 'sub'}, `${gu(c.sggCd)} ${c.umdNm}`),
@@ -821,6 +1081,9 @@ async function showHistory(c, area = 0) {
                     h('div', {class: 'chart small-chart'}, premiumCanvas)),
                     jeonseSection(a.jeonse, ratioCanvas),
                 m2Section(a.m2, m2Canvas),
+                goldSection(a.gold, goldCanvas),
+                cpiSection(a.cpi, cpiCanvas),
+                pirSection(a.pir, pirCanvas),
                 buyRentSection(c, a.area),
                 h('h2', {}, '거래 내역'),
                 tradeTable(a.trades.slice().reverse())),
@@ -830,6 +1093,9 @@ async function showHistory(c, area = 0) {
         if (a.relative.points.length) drawPremium(premiumCanvas, a.relative);
         if (a.jeonse.points.length) drawRatio(ratioCanvas, a.jeonse);
         if (a.m2.points.length) drawM2Chart(m2Canvas, a.m2);
+        if (a.gold.points.length) drawGoldChart(goldCanvas, a.gold);
+        if (a.cpi.points.length) drawCPIChart(cpiCanvas, a.cpi);
+        if (a.pir.points.length) drawPIRChart(pirCanvas, a.pir);
     } catch (err) {
         body.replaceChildren(h('p', {class: 'error'}, errorText(err)));
     }

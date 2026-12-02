@@ -237,7 +237,7 @@ func (a *App) SyncWatched() (SyncResult, error) {
 
 	// ECOS (global, once): fetch M2 and base rate before per-district jobs.
 	if ec := a.ecosClient(); ec != nil {
-		a.emit("sync", SyncProgress{Label: "M2·금리"})
+		a.emit("sync", SyncProgress{Label: "ECOS 거시지표"})
 		if err := a.fetchEcos(ec); err != nil {
 			r.EcosError = fmt.Sprintf("ECOS: %v", err)
 		}
@@ -365,6 +365,25 @@ func (a *App) ComplexAnalysis(sgg, aptSeq string, area int) (Analysis, error) {
 		return Analysis{}, err
 	}
 	an.M2 = m2analysis(an.Trend, m2data, rateData)
+
+	goldData, err := a.store.EcosData(a.ctx, "gold")
+	if err != nil {
+		return Analysis{}, err
+	}
+	an.Gold = goldAnalysis(an.Trend, goldData)
+
+	cpiData, err := a.store.EcosData(a.ctx, "cpi")
+	if err != nil {
+		return Analysis{}, err
+	}
+	an.CPI = cpiAnalysis(an.Trend, cpiData)
+
+	incomeData, err := a.store.EcosData(a.ctx, "income")
+	if err != nil {
+		return Analysis{}, err
+	}
+	an.PIR = pirAnalysis(an.Trend, incomeData)
+
 	return an, nil
 }
 
@@ -405,7 +424,7 @@ func (a *App) ecosClient() *ecos.Client {
 func (a *App) fetchEcos(ec *ecos.Client) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(a.ctx, 120*time.Second)
 	defer cancel()
 	now := time.Now().In(kst)
 	endYM := now.Format("200601")
@@ -434,7 +453,87 @@ func (a *App) fetchEcos(ec *ecos.Client) error {
 			ratePoints = append(ratePoints, store.EcosPoint{YM: r.Time, Value: v})
 		}
 	}
-	return a.store.ReplaceEcos(a.ctx, "rate", ratePoints, now)
+	if err := a.store.ReplaceEcos(a.ctx, "rate", ratePoints, now); err != nil {
+		return err
+	}
+
+	// Gold price (USD/oz, monthly) from stat 902Y003.
+	goldRows, err := ec.Gold(ctx, historyFrom, endYM)
+	if err != nil {
+		return fmt.Errorf("금: %w", err)
+	}
+	var goldPoints []store.EcosPoint
+	for _, r := range goldRows {
+		if v, ok := ecos.ParseValue(r.Value); ok {
+			goldPoints = append(goldPoints, store.EcosPoint{YM: r.Time, Value: v})
+		}
+	}
+	// Convert USD/oz → KRW/g using KRW/USD exchange rate (daily, 731Y001).
+	fxRows, err := ec.Fetch(ctx, "731Y001", "D", historyFrom+"01", endYM+"31", "0000001")
+	if err != nil {
+		return fmt.Errorf("환율: %w", err)
+	}
+	var fxDaily []store.EcosPoint
+	for _, r := range fxRows {
+		if v, ok := ecos.ParseValue(r.Value); ok {
+			fxDaily = append(fxDaily, store.EcosPoint{YM: r.Time, Value: v})
+		}
+	}
+	fxMonthly := dailyToMonthly(fxDaily)
+	fxMap := map[string]float64{}
+	for _, p := range fxMonthly {
+		fxMap[p.YM] = p.Value
+	}
+	converted := make([]store.EcosPoint, 0, len(goldPoints))
+	for _, p := range goldPoints {
+		fx, ok := fxMap[p.YM]
+		if !ok || fx <= 0 {
+			continue
+		}
+		converted = append(converted, store.EcosPoint{
+			YM:    p.YM,
+			Value: p.Value * fx / 31.1035, // USD/oz * KRW/USD / (g/oz)
+		})
+	}
+	if err := a.store.ReplaceEcos(a.ctx, "gold", converted, now); err != nil {
+		return err
+	}
+
+	// CPI (monthly, 2020=100 index).
+	cpiRows, err := ec.CPI(ctx, historyFrom, endYM)
+	if err != nil {
+		return fmt.Errorf("CPI: %w", err)
+	}
+	var cpiPoints []store.EcosPoint
+	for _, r := range cpiRows {
+		if v, ok := ecos.ParseValue(r.Value); ok {
+			cpiPoints = append(cpiPoints, store.EcosPoint{YM: r.Time, Value: v})
+		}
+	}
+	if err := a.store.ReplaceEcos(a.ctx, "cpi", cpiPoints, now); err != nil {
+		return err
+	}
+
+	// Household income (quarterly, 원/month). Data starts from 2019.
+	// The API may return multiple rows per quarter (전체/근로자/비근로자);
+	// keep only the first row per quarter.
+	incomeRows, err := ec.Income(ctx, "2019Q1", endYM[:4]+"Q4")
+	if err != nil {
+		// Non-fatal: PIR just won't show.
+		return a.store.ReplaceEcos(a.ctx, "income", nil, now)
+	}
+	seen := map[string]bool{}
+	var incomePoints []store.EcosPoint
+	for _, r := range incomeRows {
+		if seen[r.Time] {
+			continue
+		}
+		if v, ok := ecos.ParseValue(r.Value); ok {
+			seen[r.Time] = true
+			incomePoints = append(incomePoints, store.EcosPoint{YM: r.Time, Value: v})
+		}
+	}
+	return a.store.ReplaceEcos(a.ctx, "income", incomePoints, now)
 }
 
 type BuyRentStart struct {

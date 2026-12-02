@@ -48,9 +48,12 @@ type Analysis struct {
 	Trend   []TrendPoint `json:"trend"`
 	Summary Summary      `json:"summary"`
 
-	Relative Relative    `json:"relative"`
+	Relative Relative     `json:"relative"`
 	Jeonse   JeonseRatio `json:"jeonse"`
-	M2       M2Analysis  `json:"m2"`
+	M2       M2Analysis   `json:"m2"`
+	Gold     GoldAnalysis `json:"gold"`
+	CPI      CPIAnalysis  `json:"cpi"`
+	PIR      PIRAnalysis  `json:"pir"`
 }
 
 func analyse(history []molit.Trade, area int, now time.Time) Analysis {

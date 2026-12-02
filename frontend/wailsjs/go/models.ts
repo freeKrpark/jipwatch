@@ -1,5 +1,181 @@
 export namespace main {
 	
+	export class PIRPoint {
+	    month: string;
+	    nominal: number;
+	    income: number;
+	    pir: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new PIRPoint(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.month = source["month"];
+	        this.nominal = source["nominal"];
+	        this.income = source["income"];
+	        this.pir = source["pir"];
+	    }
+	}
+	export class PIRAnalysis {
+	    points: PIRPoint[];
+	    usual: number;
+	    spread: number;
+	    current: number;
+	    z: number;
+	    enough: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new PIRAnalysis(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.points = this.convertValues(source["points"], PIRPoint);
+	        this.usual = source["usual"];
+	        this.spread = source["spread"];
+	        this.current = source["current"];
+	        this.z = source["z"];
+	        this.enough = source["enough"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class CPIPoint {
+	    month: string;
+	    nominal: number;
+	    cpi: number;
+	    adjusted: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new CPIPoint(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.month = source["month"];
+	        this.nominal = source["nominal"];
+	        this.cpi = source["cpi"];
+	        this.adjusted = source["adjusted"];
+	    }
+	}
+	export class CPIAnalysis {
+	    points: CPIPoint[];
+	    usual: number;
+	    spread: number;
+	    current: number;
+	    z: number;
+	    enough: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new CPIAnalysis(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.points = this.convertValues(source["points"], CPIPoint);
+	        this.usual = source["usual"];
+	        this.spread = source["spread"];
+	        this.current = source["current"];
+	        this.z = source["z"];
+	        this.enough = source["enough"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class GoldPoint {
+	    month: string;
+	    nominal: number;
+	    goldG: number;
+	    grams: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new GoldPoint(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.month = source["month"];
+	        this.nominal = source["nominal"];
+	        this.goldG = source["goldG"];
+	        this.grams = source["grams"];
+	    }
+	}
+	export class GoldAnalysis {
+	    points: GoldPoint[];
+	    usual: number;
+	    spread: number;
+	    current: number;
+	    z: number;
+	    enough: boolean;
+	    unit: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new GoldAnalysis(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.points = this.convertValues(source["points"], GoldPoint);
+	        this.usual = source["usual"];
+	        this.spread = source["spread"];
+	        this.current = source["current"];
+	        this.z = source["z"];
+	        this.enough = source["enough"];
+	        this.unit = source["unit"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class M2Point {
 	    month: string;
 	    nominal: number;
@@ -323,6 +499,9 @@ export namespace main {
 	    relative: Relative;
 	    jeonse: JeonseRatio;
 	    m2: M2Analysis;
+	    gold: GoldAnalysis;
+	    cpi: CPIAnalysis;
+	    pir: PIRAnalysis;
 	
 	    static createFrom(source: any = {}) {
 	        return new Analysis(source);
@@ -338,6 +517,9 @@ export namespace main {
 	        this.relative = this.convertValues(source["relative"], Relative);
 	        this.jeonse = this.convertValues(source["jeonse"], JeonseRatio);
 	        this.m2 = this.convertValues(source["m2"], M2Analysis);
+	        this.gold = this.convertValues(source["gold"], GoldAnalysis);
+	        this.cpi = this.convertValues(source["cpi"], CPIAnalysis);
+	        this.pir = this.convertValues(source["pir"], PIRAnalysis);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -513,6 +695,8 @@ export namespace main {
 		}
 	}
 	
+	
+	
 	export class ComplexCount {
 	    aptSeq: string;
 	    aptNm: string;
@@ -569,6 +753,8 @@ export namespace main {
 	
 	
 	
+	
+	
 	export class MonthSummary {
 	    total: number;
 	    canceled: number;
@@ -613,6 +799,8 @@ export namespace main {
 		    return a;
 		}
 	}
+	
+	
 	
 	
 	
