@@ -10,11 +10,14 @@
 //	1일 08:00    지난달 요약
 //	(그 시각에 PC가 꺼져 있었으면 켜진 뒤 바로 한다)
 //
-// 명령: /sync 지금 받기, /week 주간 요약, /month 월간 요약, /list 관심 단지, /help
+// 명령: /sync 지금 받기, /week 주간 요약, /month 월간 요약, /list 관심 단지, /reset, /help
+// 명령이 아닌 말("은마 요즘 얼마야?")은 LLM 에이전트가 답한다 (LLM 환경변수가 있을 때).
 //
-// 환경변수 (tradebot과 다른 봇을 쓴다)
+// 환경변수 (텔레그램은 tradebot과 다른 봇을 쓴다)
 //
 //	JIPWATCH_TELEGRAM_TOKEN, JIPWATCH_TELEGRAM_CHAT
+//	JIPWATCH_LLM_BASE_URL, JIPWATCH_LLM_MODEL, JIPWATCH_LLM_API_KEY
+//	  없으면 TRADEBOT_LLM_* 을 쓴다 (같은 vLLM 서버). 둘 다 없으면 대화 없이 알림과 명령만.
 package main
 
 import (
@@ -30,6 +33,7 @@ import (
 	"time"
 
 	"github.com/freekrpark/jipwatch/internal/core"
+	"github.com/freekrpark/jipwatch/internal/desk"
 	"github.com/freekrpark/jipwatch/internal/runlog"
 	"github.com/freekrpark/jipwatch/internal/store"
 	"github.com/freekrpark/jipwatch/internal/telegram"
@@ -59,7 +63,11 @@ func main() {
 	}
 	defer st.Close()
 
-	b := &bot{app: core.NewApp(st), out: telegram.FromEnv("JIPWATCH")}
+	app := core.NewApp(st)
+	b := &bot{app: app, desk: desk.New(app), out: telegram.FromEnv("JIPWATCH")}
+	if b.chat, err = newChat(ctx, b.desk); err != nil {
+		log.Fatal(err)
+	}
 	if _, ok := b.out.(telegram.Console); ok {
 		log.Print("텔레그램 환경변수가 없어서 화면에 출력한다 (JIPWATCH_TELEGRAM_TOKEN, JIPWATCH_TELEGRAM_CHAT)")
 	}
@@ -85,8 +93,10 @@ func main() {
 }
 
 type bot struct {
-	app *core.App
-	out telegram.Notifier
+	app  *core.App
+	desk *desk.Desk
+	chat *chat // nil이면 대화 없음
+	out  telegram.Notifier
 }
 
 // runDue는 정해진 시각이 지난 작업을 한다. 작업이 실패하면 표시를 남기지 않아서 1분 뒤 다시 한다.
@@ -198,7 +208,13 @@ func (b *bot) listen(ctx context.Context) {
 		log.Printf("JIPWATCH_TELEGRAM_CHAT이 숫자가 아니다: %q", tg.ChatID)
 		return
 	}
+	// 켜기 전에 쌓인 메시지는 건너뛴다 (꺼져 있던 동안 보낸 말에 한꺼번에 답하지 않게)
 	var offset int64
+	if msgs, err := tg.Updates(ctx, 0, 0); err == nil {
+		for _, m := range msgs {
+			offset = m.UpdateID + 1
+		}
+	}
 	for ctx.Err() == nil {
 		msgs, err := tg.Updates(ctx, offset, 50*time.Second)
 		if err != nil {
@@ -220,26 +236,50 @@ func (b *bot) listen(ctx context.Context) {
 }
 
 func (b *bot) command(ctx context.Context, text string) {
+	if text == "" {
+		return
+	}
 	cmd, _, _ := strings.Cut(text, " ")
 	cmd, _, _ = strings.Cut(cmd, "@") // 그룹 채팅의 /sync@봇이름
 	now := time.Now().In(kst)
 	var err error
 	switch strings.ToLower(cmd) {
-	case "/sync", "받기":
+	case "/sync":
 		b.send(ctx, "받는 중… (관심 단지가 많으면 몇 분 걸린다)")
 		err = b.sync(ctx, true)
-	case "/week", "주간":
+	case "/week":
 		err = b.digest(ctx, "최근 7일 요약", now.AddDate(0, 0, -7), now)
-	case "/month", "월간":
+	case "/month":
 		err = b.digest(ctx, "최근 30일 요약", now.AddDate(0, 0, -30), now)
-	case "/list", "목록":
-		err = b.list(ctx)
+	case "/list":
+		var s string
+		if s, err = b.desk.Watched(); err == nil {
+			b.send(ctx, s)
+		}
+	case "/reset":
+		if b.chat != nil {
+			b.chat.reset++
+		}
+		b.send(ctx, "대화를 새로 시작한다.")
+	case "/start", "/help":
+		b.send(ctx, b.help())
 	default:
-		b.send(ctx, helpText)
+		if strings.HasPrefix(cmd, "/") || b.chat == nil {
+			b.send(ctx, b.help())
+			return
+		}
+		b.send(ctx, b.chat.ask(ctx, text))
 	}
 	if err != nil {
 		b.send(ctx, "실패: "+err.Error())
 	}
+}
+
+func (b *bot) help() string {
+	if b.chat == nil {
+		return helpText + "\n\n(LLM 설정이 없어서 대화는 꺼져 있다)"
+	}
+	return helpText + "\n\n" + chatHelp
 }
 
 const helpText = `jipwatch 봇
@@ -247,29 +287,15 @@ const helpText = `jipwatch 봇
 /week  최근 7일 요약
 /month 최근 30일 요약
 /list  관심 단지 목록
+/reset 대화 새로 시작
 
 관심 단지 추가·삭제와 API 키는 데스크톱 앱에서 한다.`
 
-func (b *bot) list(ctx context.Context) error {
-	items, err := b.app.Watchlist()
-	if err != nil {
-		return err
-	}
-	if len(items) == 0 {
-		b.send(ctx, "관심 단지가 없다. 데스크톱 앱에서 추가해 줘.")
-		return nil
-	}
-	var s strings.Builder
-	fmt.Fprintf(&s, "관심 단지 %d곳\n", len(items))
-	for _, w := range items {
-		fmt.Fprintf(&s, "\n■ %s (%s) 저장된 거래 %d건", w.AptNm, w.UmdNm, w.Sales)
-		if w.Latest != nil {
-			fmt.Fprintf(&s, "\n  최근 %s %.0f㎡ %d층 %s", w.Latest.Date, w.Latest.Area, w.Latest.Floor, core.Eok(w.Latest.Price))
-		}
-	}
-	b.send(ctx, s.String())
-	return nil
-}
+const chatHelp = `이렇게 물어봐도 된다 (관심 단지만, 숫자는 분석 결과 그대로)
+- 은마 요즘 얼마야? 고점 대비는?
+- 래미안 84 최근 거래 보여줘
+- 은마 지금 비싼 편이야?
+- 은마 84 사는 게 나아 전세가 나아? 현금 5억 있어`
 
 func sleep(ctx context.Context, d time.Duration) {
 	select {

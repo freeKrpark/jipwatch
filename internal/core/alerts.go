@@ -117,7 +117,7 @@ func (a TradeAlert) Text() string {
 	b.WriteString("\n")
 	switch {
 	case a.Reason != "":
-		fmt.Fprintf(&b, "  분석 제외: %s", reasonLabel(a.Reason))
+		fmt.Fprintf(&b, "  분석 제외: %s", ReasonLabel(a.Reason))
 	case a.Median > 0:
 		fmt.Fprintf(&b, "  추세선 %s(%s) 대비 %+.1f%%", Eok(a.Median), a.MedianMonth, a.Diff)
 		if a.Outlier {
@@ -145,8 +145,8 @@ func AlertsText(alerts []TradeAlert, now time.Time) string {
 	return b.String()
 }
 
-// reasonLabel은 분석 제외 사유 코드를 한글로 쓴다.
-func reasonLabel(code string) string {
+// ReasonLabel은 분석 제외 사유 코드를 한글로 쓴다.
+func ReasonLabel(code string) string {
 	switch code {
 	case reasonDirect:
 		return "직거래"
