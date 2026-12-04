@@ -9,7 +9,6 @@ import (
 	"github.com/freekrpark/jipwatch/internal/molit"
 )
 
-// OutlierPct는 이상 거래 기준이다: 같은 평형 추세선에서 ±10% 넘게 벗어난 정상 거래.
 const OutlierPct = 10.0
 
 const (
@@ -17,7 +16,6 @@ const (
 	AlertCanceled = "canceled" // 전에 받은 거래가 해제로 바뀜
 )
 
-// TradeAlert는 관심 단지에 생긴 거래 하나와, 같은 평형 추세선과의 비교다.
 type TradeAlert struct {
 	Kind   string
 	Trade  molit.Trade
@@ -30,8 +28,6 @@ type TradeAlert struct {
 	Outlier     bool
 }
 
-// tradeAlerts는 동기화로 생긴 거래 중 관심 단지 것만 골라 알림으로 만든다.
-// history는 단지별 전체 거래(이번에 받은 것 포함)다. 추세선은 이 거래를 뺀 나머지로 그린다.
 func tradeAlerts(kind string, trades []molit.Trade, watched map[string]bool, history map[string][]molit.Trade) []TradeAlert {
 	var out []TradeAlert
 	for _, t := range trades {
@@ -65,7 +61,6 @@ func tradeAlerts(kind string, trades []molit.Trade, watched map[string]bool, his
 	return out
 }
 
-// sameSale는 저장소가 같은 거래로 보는 기준(saleKey)과 같다. 해제 여부는 보지 않는다.
 func sameSale(a, b molit.Trade) bool {
 	return a.AptSeq == b.AptSeq && a.Date == b.Date && math.Abs(a.Area-b.Area) < 0.001 &&
 		a.Floor == b.Floor && a.Price == b.Price && a.Direct == b.Direct
@@ -78,8 +73,6 @@ func monthOf(date string) string {
 	return date
 }
 
-// trendAt은 그 달의 추세선이다. 그 달 값이 없으면(최근 달에 다른 거래가 없을 때)
-// 6개월 안의 가장 가까운 앞선 달을 쓴다.
 func trendAt(points []TrendPoint, month string) (TrendPoint, bool) {
 	var best TrendPoint
 	found := false
@@ -97,7 +90,6 @@ func trendAt(points []TrendPoint, month string) (TrendPoint, bool) {
 	return best, found
 }
 
-// Text는 알림 한 건을 사람이 읽는 글로 쓴다.
 func (a TradeAlert) Text() string {
 	t := a.Trade
 	var b strings.Builder
@@ -129,7 +121,6 @@ func (a TradeAlert) Text() string {
 	return b.String()
 }
 
-// AlertsText는 한 번 동기화한 결과를 메시지 하나로 묶는다. 알릴 게 없으면 빈 문자열.
 func AlertsText(alerts []TradeAlert, now time.Time) string {
 	if len(alerts) == 0 {
 		return ""
@@ -145,7 +136,6 @@ func AlertsText(alerts []TradeAlert, now time.Time) string {
 	return b.String()
 }
 
-// ReasonLabel은 분석 제외 사유 코드를 한글로 쓴다.
 func ReasonLabel(code string) string {
 	switch code {
 	case reasonDirect:
@@ -158,7 +148,6 @@ func ReasonLabel(code string) string {
 	return code
 }
 
-// Eok은 만원 단위 가격을 "24억 3,000만" 꼴로 쓴다.
 func Eok(manwon int) string {
 	if manwon < 0 {
 		return "-" + Eok(-manwon)

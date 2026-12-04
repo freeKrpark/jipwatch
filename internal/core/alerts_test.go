@@ -12,7 +12,6 @@ func sale(date string, price, floor int) molit.Trade {
 	return molit.Trade{AptSeq: "A", AptNm: "테스트아파트", SggCd: "11680", Area: 84.97, Floor: floor, Price: price, Date: date}
 }
 
-// 8~11월에 달마다 10억 근처로 2건씩: 추세선은 10억
 func baseHistory() []molit.Trade {
 	var h []molit.Trade
 	for _, m := range []string{"2026-08", "2026-09", "2026-10", "2026-11"} {
