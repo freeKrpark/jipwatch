@@ -1,4 +1,4 @@
-export namespace main {
+export namespace core {
 	
 	export class PIRPoint {
 	    month: string;
@@ -734,6 +734,46 @@ export namespace main {
 	        this.total = source["total"];
 	    }
 	}
+	export class Digest {
+	    AptNm: string;
+	    Area: number;
+	    Summary: Summary;
+	    Relative: Relative;
+	    Jeonse: JeonseRatio;
+	    Sales: molit.Trade[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Digest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.AptNm = source["AptNm"];
+	        this.Area = source["Area"];
+	        this.Summary = this.convertValues(source["Summary"], Summary);
+	        this.Relative = this.convertValues(source["Relative"], Relative);
+	        this.Jeonse = this.convertValues(source["Jeonse"], JeonseRatio);
+	        this.Sales = this.convertValues(source["Sales"], molit.Trade);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class District {
 	    code: string;
 	    name: string;
@@ -830,6 +870,50 @@ export namespace main {
 	        this.ecosError = source["ecosError"];
 	    }
 	}
+	export class TradeAlert {
+	    Kind: string;
+	    Trade: molit.Trade;
+	    Area: number;
+	    Reason: string;
+	    Median: number;
+	    MedianMonth: string;
+	    Diff: number;
+	    Outlier: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new TradeAlert(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.Kind = source["Kind"];
+	        this.Trade = this.convertValues(source["Trade"], molit.Trade);
+	        this.Area = source["Area"];
+	        this.Reason = source["Reason"];
+	        this.Median = source["Median"];
+	        this.MedianMonth = source["MedianMonth"];
+	        this.Diff = source["Diff"];
+	        this.Outlier = source["Outlier"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	
 	
 	export class WatchItem {
@@ -913,6 +997,23 @@ export namespace molit {
 	        this.canceledOn = source["canceledOn"];
 	        this.registeredOn = source["registeredOn"];
 	        this.buildYear = source["buildYear"];
+	    }
+	}
+
+}
+
+export namespace time {
+	
+	export class Time {
+	
+	
+	    static createFrom(source: any = {}) {
+	        return new Time(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	
 	    }
 	}
 
