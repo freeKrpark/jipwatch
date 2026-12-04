@@ -5,14 +5,26 @@ import (
 	"embed"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"github.com/freekrpark/jipwatch/internal/core"
 	"github.com/freekrpark/jipwatch/internal/store"
 )
+
+// App is what the frontend calls. Every method comes from core.App;
+// embedding keeps the bindings at wailsjs/go/main/App as before.
+type App struct {
+	*core.App
+}
+
+// startup is called when the window starts: progress events go to the frontend.
+func (a *App) startup(ctx context.Context) {
+	core.Start(a.App, ctx, func(event string, data any) { wailsruntime.EventsEmit(ctx, event, data) })
+}
 
 //go:embed all:frontend/dist
 var assets embed.FS
@@ -25,7 +37,7 @@ func main() {
 }
 
 func run() error {
-	path, err := dbPath()
+	path, err := core.DBPath()
 	if err != nil {
 		return err
 	}
@@ -35,7 +47,7 @@ func run() error {
 	}
 	defer st.Close()
 
-	app := NewApp(st)
+	app := &App{App: core.NewApp(st)}
 	return wails.Run(&options.App{
 		Title:  "jipwatch",
 		Width:  1024,
@@ -49,18 +61,4 @@ func run() error {
 			app,
 		},
 	})
-}
-
-// dbPath is %AppData%\jipwatch\jipwatch.db on Windows: per user, and
-// outside any repository so nothing in it can be committed by mistake.
-func dbPath() (string, error) {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	dir = filepath.Join(dir, "jipwatch")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "jipwatch.db"), nil
 }
