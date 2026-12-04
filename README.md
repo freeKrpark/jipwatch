@@ -22,6 +22,9 @@
   집값이 연 몇 % 올라야 사는 쪽이 이득인지 계산해요.
   기회수익률을 3%, 5%, 7%로 바꿨을 때의 결과도 같이 보여줘요.
 - **월별 거래 찾기**: 구와 계약 월로 그 달의 거래를 단지별로 볼 수 있어요.
+- **텔레그램 봇 (jipbot)**: 앱과 같은 DB를 쓰는 별도 프로그램이에요.
+  관심 단지의 새 거래·이상 거래·해제를 알려주고, 주간·월간 요약을 보내고,
+  "은마 요즘 얼마야?" 같은 질문에 답해요. [텔레그램 봇](#텔레그램-봇-jipbot)을 보세요.
 
 ## 준비
 
@@ -49,6 +52,75 @@ wails build    # build/bin/에 실행 파일을 만들어요
 
 처음 실행하면 API 키를 물어봐요. 키는 저장하기 전에 실제 요청을 한 번 보내서 확인해요.
 
+## 텔레그램 봇 (jipbot)
+
+앱을 켜 두지 않아도 관심 단지 소식을 텔레그램으로 받아요. 앱과 같은 DB를 쓰니,
+관심 단지 추가·삭제와 API 키 입력은 앱에서 하고 봇은 그걸 그대로 따라가요.
+
+| 언제 | 무엇 |
+|---|---|
+| 매일 07:30 | 관심 단지를 받아서 새 거래 🏠, 이상 거래 ⚠️, 해제 ❌를 알려줘요 |
+| 매주 월요일 08:00 | 지난주 요약 (단지마다 가장 많이 거래된 평형) |
+| 매월 1일 08:00 | 지난달 요약 |
+
+- **이상 거래**: 그 거래를 뺀 추세선보다 10% 넘게 높거나 낮은 정상 거래예요.
+  직거래와 1~2층 거래는 "분석 제외"로 표시하고 이상 거래로 보지 않아요.
+- 그 시각에 PC가 꺼져 있었으면 켜진 뒤 바로 해요. 한 일은 DB에 남겨서 두 번 보내지 않아요.
+- 어떤 달을 처음 받을 때 들어온 거래는 과거 기록이라 알리지 않아요.
+- 실거래는 계약 후 30일 안에 신고되니, 알림은 계약이 아니라 신고가 공개된 다음 날 와요.
+
+**명령**: `/sync` 지금 받기, `/week` 최근 7일 요약, `/month` 최근 30일 요약,
+`/list` 관심 단지, `/reset` 대화 새로 시작, `/help`
+
+**대화**: LLM 서버(OpenAI 호환, 예: vLLM)를 설정하면 명령이 아닌 말에 답해요.
+에이전트는 [ADK Go](https://github.com/google/adk-go)로 만들었고, 도구 네 개를 써요:
+관심 단지 목록, 단지 분석, 최근 거래, 매수 vs 전세.
+숫자는 전부 도구(앱과 같은 분석)가 만들고 LLM은 전하기만 해요. 권유나 집값 전망은 하지 않아요.
+
+```
+은마 요즘 얼마야? 고점 대비는?
+래미안 84 최근 거래 보여줘
+은마 84 사는 게 나아 전세가 나아? 현금 5억 있어
+```
+
+### 준비
+
+1. 텔레그램 [@BotFather](https://t.me/BotFather)에서 봇을 만들고 토큰을 받아요.
+2. 만든 봇에게 아무 말이나 보낸 뒤 chat ID를 확인해요.
+   ```bash
+   curl -s "https://api.telegram.org/bot<토큰>/getUpdates"   # "chat":{"id":...}
+   ```
+3. 환경변수를 넣어요. 토큰은 코드나 파일에 넣지 마세요.
+
+| 환경변수 | 필수 | 설명 |
+|---|---|---|
+| `JIPWATCH_TELEGRAM_TOKEN` | ✓ | 봇 토큰 |
+| `JIPWATCH_TELEGRAM_CHAT` | ✓ | 이 chat ID에서 온 글만 받아요 |
+| `JIPWATCH_LLM_BASE_URL` | 대화 | 예: `http://서버:포트/v1` |
+| `JIPWATCH_LLM_MODEL` | 대화 | 모델 이름 |
+| `JIPWATCH_LLM_API_KEY` | | 서버가 요구하면 |
+
+텔레그램 변수가 없으면 알림을 화면(로그)에만 써요. LLM 변수가 없으면 대화 없이 알림과 명령만 해요.
+
+> Git Bash는 `/`로 시작하는 환경변수 값을 Windows 경로로 바꿔요.
+> 모델 이름이 `/model/...`이면 `export MSYS2_ENV_CONV_EXCL=JIPWATCH_LLM_MODEL`을 먼저 해요.
+
+### 실행
+
+```bash
+go run ./cmd/jipbot                 # 터미널에서 시험
+go run ./cmd/jipbot -once           # 할 일만 한 번 하고 끝
+```
+
+Windows에서 로그온할 때 창 없이 켜지게 하려면 (관리자 PowerShell):
+
+```powershell
+go build -ldflags -H=windowsgui -o bin\jipbot.exe .\cmd\jipbot
+powershell -ExecutionPolicy Bypass -File scripts\install-jipbot.ps1
+schtasks /Run /TN jipwatch\jipbot
+Get-Content -Encoding UTF8 -Tail 30 logs\jipbot.log   # 로그
+```
+
 ## 데이터
 
 | 항목 | 위치 |
@@ -57,8 +129,8 @@ wails build    # build/bin/에 실행 파일을 만들어요
 | macOS | `~/Library/Application Support/jipwatch/jipwatch.db` |
 | Linux | `~/.config/jipwatch/jipwatch.db` |
 
-이 파일 하나에 API 키, 받은 거래, 관심 단지, 입력값이 모두 들어 있어요.
-지우면 처음 상태로 돌아가요.
+이 파일 하나에 API 키, 받은 거래, 관심 단지, 입력값, 봇이 마지막으로 보낸 날짜가 모두 들어 있어요.
+지우면 처음 상태로 돌아가요. 앱과 봇이 동시에 열어도 돼요 (SQLite WAL).
 
 실거래 신고 기한이 계약 후 30일이라, 최근 한두 달의 거래는 앞으로 더 늘어날 수 있어요.
 
@@ -83,12 +155,22 @@ wails build    # build/bin/에 실행 파일을 만들어요
 ## 구조
 
 ```
-main.go, app.go        Wails 진입점과 프런트엔드에 공개하는 메서드
-sync.go                관심 단지가 있는 구의 거래 동기화
-analysis.go, trend.go  정상 거래 필터, 추세선, 고점과 바닥
-relative.go            구 대비 프리미엄
-buyrent.go             매수 vs 전세 손익분기
+main.go                Wails 진입점. core.App을 감싸서 프런트엔드에 공개해요
+cmd/jipbot             텔레그램 봇: 일정, 명령, 대화
+internal/core          앱과 봇이 함께 쓰는 로직 (Wails 없음)
+  app.go, sync.go        공개 메서드, 관심 단지가 있는 구의 거래 동기화
+  analysis.go, trend.go  정상 거래 필터, 추세선, 고점과 바닥
+  relative.go            구 대비 프리미엄
+  jeonse.go              전세가율
+  m2.go, cpi.go, gold.go, pir.go  통화량·물가·금값·소득 대비
+  buyrent.go             매수 vs 전세 손익분기
+  alerts.go, digest.go   봇 알림과 주간·월간 요약 문구
+internal/desk          봇 대화의 답 (분석 결과를 글로)
+internal/assistant     ADK 에이전트와 도구
+internal/telegram      텔레그램 보내기·받기
+internal/runlog        창 없이 실행할 때 출력을 로그 파일로
 internal/molit         실거래가 API 클라이언트와 응답 파서
+internal/ecos          한국은행 경제통계 API
 internal/store         SQLite 저장소 (modernc.org/sqlite, cgo 없음)
 frontend/              Vite + 바닐라 JS + Chart.js
 ```
@@ -105,7 +187,6 @@ go test ./...
 
 - 대출 계산기: LTV·DSR 한도와 정책 대출 자격으로 최대 대출액과 살 수 있는 가격을 계산하고,
   가격 차트에 예산선을 그려요.
-- 전월세 실거래: 전세가 자동 입력, 전세가율 추이
 - 후보 단지 나란히 비교
 
 ## 라이선스
